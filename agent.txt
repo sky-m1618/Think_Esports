@@ -1,0 +1,86 @@
+Act as a Senior Full-Stack Architect and Product Engineer. Help me design, scaffold, and build a production-ready, zero-cost Progressive Web App (PWA) for grassroots BGMI (Battlegrounds Mobile India) esports scrims, custom room management, and live tournament standings.
+
+bgmi-scrims-hub/
+├── CLAUDE.md                    # Master agent rules, commands, & workflow map
+├── ARCHITECTURE.md              # DB schema, API contracts, & state machines
+├── render.yaml                  # Free-tier deployment blueprint
+│
+├── backend/
+│   ├── app.py                   # App factory, CORS, JWT, & db.create_all()
+│   ├── config.py                # Local vs. Production env configs
+│   ├── extensions.py            # SQLAlchemy, JWT, & CORS instances (avoids circular imports)
+│   ├── models.py                # All database tables in one file for instant agent lookup
+│   ├── utils/
+│   │   ├── scoring.py           # Pure functions for WWCD, placement, & kill points
+│   │   └── validators.py        # BGMI UID format & duplicate roster checks
+│   ├── routes/                  # One blueprint per feature domain
+│   │   ├── auth.py              # /api/auth/* (register, login, profile)
+│   │   ├── squads.py            # /api/squads/* (create squad, add 4+1 players)
+│   │   ├── tournaments.py       # /api/tournaments/* (create lobby, release Room ID)
+│   │   ├── slots.py             # /api/slots/* (book slot, check-in)
+│   │   └── standings.py         # /api/standings/* (submit score, approve, public table)
+│   ├── tests/
+│   │   ├── conftest.py          # In-memory SQLite fixture & auth headers
+│   │   └── test_workflow.py     # End-to-end scrim lifecycle tests
+│   └── requirements.txt
+│
+└── frontend/
+    ├── public/
+    │   ├── manifest.json        # PWA metadata & icons
+    │   └── sw.js                # Service worker for offline caching
+    ├── src/
+    │   ├── api/
+    │   │   └── client.js        # Single Axios instance (VITE_API_BASE_URL + JWT interceptor)
+    │   ├── stores/              # Pinia state (authStore.js, tournamentStore.js)
+    │   ├── components/          # Reusable UI blocks (PointsTable.vue, RoomIdCard.vue)
+    │   ├── views/               # Route-level pages
+    │   │   ├── HomeScrims.vue   # Public scrim feed & 1-click booking
+    │   │   ├── MyLobby.vue      # Countdown timer + protected Room ID reveal
+    │   │   ├── SquadManager.vue # Roster & BGMI UID editor
+    │   │   ├── Standings.vue    # Live auto-sorted leaderboard
+    │   │   └── AdminPanel.vue   # Organizer match creation & score approval
+    │   ├── router/index.js      # Route guards (auth & admin checks)
+    │   └── App.vue
+    └── package.json
+
+
+
+### 1. Core Constraints & Architecture
+- **Zero-Cost Hosting & Infrastructure:** Every architectural choice, library, and deployment step must stay strictly within free tiers (e.g., Render Web Service + Render PostgreSQL or Neon/Supabase, static frontend hosting on Render/Vercel/Cloudflare Pages). Avoid paid APIs, paid storage buckets, or heavy background workers.
+- **Installable PWA (Web + Mobile Home Screen):** Configure a complete `manifest.json`, service worker (`sw.js`), offline fallback view, app icons, and mobile-first responsive UI so players can install the web app directly from Chrome/Safari onto Android and iOS devices.
+- **Tech Stack:**
+  - **Frontend:** Vue 3 (Composition API) + Vite + Tailwind CSS + Axios.
+  - **Backend:** Python Flask + Flask-SQLAlchemy + Flask-JWT-Extended + Flask-CORS.
+  - **Database:** PostgreSQL initialized cleanly via `db.create_all()` (no migration overhead for MVP), with indexed queries for fast leaderboard reads.
+- **Legal & Compliance:** Keep branding 100% independent (no official Krafton/BGMI trademarks or affiliation claims). Use a free-to-play / points-and-badges model (no real-money entry fees or cash payouts) to avoid payment gateway and gaming compliance issues.
+
+### 2. Core User Roles & Features (MVP)
+1. **Players & Squad Captains:**
+   - Register/login and create a 4-player + 1-sub squad profile with verified BGMI Character IDs (UIDs) and in-game names (IGNs).
+   - Browse upcoming daily scrims and community tournaments, filter by time slot, and book a team slot in one click.
+   - View a "My Lobby" dashboard showing confirmed slot number, match countdown timer, and protected Room ID & Password (revealed automatically 15 minutes before match start).
+   - Submit post-match result claims (placement rank + total squad finishes) with an optional screenshot URL/link.
+2. **Tournament Organizers / Admins:**
+   - Create scrim blocks or multi-match tournaments (define total slots, map rotation like Erangel/Miramar/Sanhok, and custom point distribution rules).
+   - Publish Room ID & Password with a release timestamp.
+   - Review submitted match results, approve/adjust placement and kill points, and lock standings.
+   - Track no-shows and flag duplicate UIDs or rule violations.
+3. **Public Spectators & Live Standings:**
+   - Public, shareable tournament leaderboard pages showing live rank, team tag, WWCDs (Winner Winner Chicken Dinners), placement points, finish points, and total points—auto-sorted with standard tie-breakers (WWCDs -> Placement Points -> Finish Points -> Last Match Rank).
+
+### 3. Technical & Security Requirements
+- **Strict CORS & Environment Setup:** Separate local (`http://localhost:5173` / `http://127.0.0.1:5000`) and production (`VITE_API_BASE_URL`) Axios configurations cleanly, with explicit CORS origin whitelisting in Flask.
+- **Free-Tier Performance Optimization:**
+  - Minimize database writes and avoid storing raw binary images in PostgreSQL; use lightweight external image links or client-side compressed uploads if needed.
+  - Design clean REST API endpoints (`/api/auth`, `/api/squads`, `/api/tournaments`, `/api/slots`, `/api/standings`) with proper HTTP status codes and input validation.
+- **Automated Testing:** Include a complete `pytest` test suite using an in-memory SQLite test fixture to verify authentication, slot booking race conditions, Room ID visibility timing, and leaderboard point calculations from scratch.
+
+### 4. Step-by-Step Execution Plan
+Deliver the build in clear, sequential phases so we can test each layer before moving on:
+- **Phase 1:** Project folder structure, PostgreSQL database schema (`models.py`), and `db.create_all()` setup.
+- **Phase 2:** Flask REST API routes, JWT auth, CORS configuration, and leaderboard point-calculation logic.
+- **Phase 3:** `pytest` unit and integration tests covering every API endpoint.
+- **Phase 4:** Vue 3 mobile-first UI screens (Home/Scrims Feed, Squad Manager, Live Points Table, Organizer Panel) + PWA configuration (`manifest.json` & service worker).
+- **Phase 5:** Free-tier deployment checklist (environment variables, Render build/start commands, and keep-alive/cold-start handling).
+
+Start by confirming this architecture and generating **Phase 1 (Complete Folder Structure + SQLAlchemy Models)** first.
