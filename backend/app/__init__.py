@@ -33,6 +33,8 @@ def create_app(config_name=None):
     from app.routes.leaderboard import leaderboard_bp
     from app.routes.admin import admin_bp
     from app.routes.players import players_bp
+    from app.routes.slots import slots_bp
+    from app.routes.standings import standings_bp
     # from app.routes.uploads import uploads_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
@@ -42,6 +44,8 @@ def create_app(config_name=None):
     app.register_blueprint(leaderboard_bp, url_prefix="/api/leaderboard")
     app.register_blueprint(admin_bp, url_prefix="/api/admin")
     app.register_blueprint(players_bp, url_prefix="/api/players")
+    app.register_blueprint(slots_bp, url_prefix="/api/slots")
+    app.register_blueprint(standings_bp, url_prefix="/api/standings")
     # app.register_blueprint(uploads_bp, url_prefix="/api/uploads")
     
     with app.app_context():

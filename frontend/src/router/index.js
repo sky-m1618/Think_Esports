@@ -12,12 +12,12 @@ const routes = [
     meta: { requiresPlayer: true },
   },
   {
-    path: "/teams/create",
-    name: "team-create",
-    component: () => import("../views/TeamCreate.vue"),
+    path: "/squads/create",
+    name: "squad-create",
+    component: () => import("../views/SquadCreate.vue"),
     meta: { requiresPlayer: true },
   },
-  { path: "/teams/:id", name: "team-detail", component: () => import("../views/TeamDetail.vue") },
+  { path: "/squads/:id", name: "squad-detail", component: () => import("../views/SquadDetail.vue") },
   { path: "/tournaments", name: "tournaments", component: () => import("../views/Tournaments.vue") },
   {
     path: "/tournaments/:id",
@@ -25,9 +25,15 @@ const routes = [
     component: () => import("../views/TournamentDetail.vue"),
   },
   {
-    path: "/leaderboard/:tournamentId",
-    name: "leaderboard",
+    path: "/standings/:tournamentId",
+    name: "standings",
     component: () => import("../views/Leaderboard.vue"),
+  },
+  {
+    path: "/submit-result/:tournamentId",
+    name: "submit-result",
+    component: () => import("../views/SubmitResult.vue"),
+    meta: { requiresPlayer: true },
   },
   { path: "/admin/login", name: "admin-login", component: () => import("../views/admin/AdminLogin.vue") },
   {

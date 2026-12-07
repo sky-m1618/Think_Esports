@@ -2,66 +2,74 @@
   <div class="container section">
     <div class="dash-header card">
       <div>
-        <h2>Welcome back, {{ playerStore.player?.player_name }} 👋</h2>
-        <p class="mb-0">{{ playerStore.player?.phone_number }}</p>
+        <h2>Welcome back, {{ playerStore.player?.username || playerStore.player?.player_name }} 👋</h2>
+        <p class="mb-0">{{ playerStore.player?.email || playerStore.player?.phone_number }}</p>
       </div>
       <div class="dash-stats">
         <div>
-          <span class="stat-value">{{ playerStore.teams.length }}</span>
-          <span class="stat-label">Teams</span>
+          <span class="stat-value">{{ playerStore.squads.length }}</span>
+          <span class="stat-label">Squads</span>
         </div>
         <div>
-          <span class="stat-value">{{ playerStore.registrations.length }}</span>
-          <span class="stat-label">Registrations</span>
+          <span class="stat-value">{{ playerStore.bookings.length }}</span>
+          <span class="stat-label">Bookings</span>
         </div>
       </div>
     </div>
 
     <div class="quick-actions">
-      <router-link to="/teams/create" class="btn btn-accent">+ Create Team</router-link>
-      <router-link to="/tournaments" class="btn btn-outline">Browse Tournaments</router-link>
+      <router-link to="/squads/create" class="btn btn-accent">+ Create Squad</router-link>
+      <router-link to="/tournaments?status=OPEN_REGISTRATION" class="btn btn-outline">Browse Open Tournaments</router-link>
     </div>
 
     <section class="section">
-      <h3>My Teams</h3>
+      <div class="flex-between">
+        <h3>My Squads</h3>
+        <router-link v-if="!playerStore.squads.length" to="/squads/create" class="btn btn-sm btn-accent">Create Squad</router-link>
+      </div>
       <div v-if="loading" class="grid grid-3">
         <div v-for="i in 2" :key="i" class="card skeleton" style="height: 140px"></div>
       </div>
       <EmptyState
-        v-else-if="!playerStore.teams.length"
+        v-else-if="!playerStore.squads.length"
         emoji="🛡️"
-        title="No teams yet"
-        message="Create a squad to start registering for tournaments."
+        title="No squads yet"
+        message="Create a squad to start booking tournament slots."
       >
-        <router-link to="/teams/create" class="btn btn-primary" style="margin-top: 12px">Create Team</router-link>
+        <router-link to="/squads/create" class="btn btn-primary" style="margin-top: 12px">Create Squad</router-link>
       </EmptyState>
       <div v-else class="grid grid-3">
-        <router-link v-for="team in playerStore.teams" :key="team.id" :to="`/teams/${team.id}`" class="card card-hover">
+        <router-link v-for="squad in playerStore.squads" :key="squad.id" :to="`/squads/${squad.id}`" class="card card-hover">
           <div class="flex-between">
-            <strong>{{ team.team_name }}</strong>
-            <span class="tag-pill">{{ team.team_tag }}</span>
+            <strong>{{ squad.name }}</strong>
+            <span class="tag-pill">{{ squad.tag }}</span>
           </div>
-          <p class="mb-0" style="margin-top: 8px; font-size: 0.85rem">{{ team.member_count }} / 5 members</p>
+          <p class="mb-0" style="margin-top: 8px; font-size: 0.85rem">{{ squad.players?.length || squad.member_count }} / 5 players</p>
+          <div v-if="squad.leader_id === playerStore.player?.id" class="badge badge-success" style="margin-top: 8px; font-size: 0.7rem">Leader</div>
         </router-link>
       </div>
     </section>
 
     <section class="section">
-      <h3>My Registrations</h3>
+      <h3>My Bookings</h3>
       <div v-if="loading" class="card skeleton" style="height: 100px"></div>
       <EmptyState
-        v-else-if="!playerStore.registrations.length"
+        v-else-if="!playerStore.bookings.length"
         emoji="📝"
-        title="No registrations yet"
-        message="Register one of your teams for an upcoming tournament."
+        title="No bookings yet"
+        message="Book a slot for your squad in an upcoming tournament."
       />
       <div v-else class="reg-list">
-        <div v-for="r in playerStore.registrations" :key="r.id" class="card reg-row">
+        <div v-for="b in playerStore.bookings" :key="b.id" class="card reg-row">
           <div>
-            <strong>{{ r.team?.team_name }}</strong>
-            <p class="mb-0" style="font-size: 0.82rem">Registered {{ formatDate(r.registered_at) }}</p>
+            <strong>{{ b.squad?.name }}</strong>
+            <p class="mb-0" style="font-size: 0.82rem">{{ b.tournament?.title }} · Slot #{{ b.slot_number }}</p>
+            <p class="mb-0" style="font-size: 0.75rem; color: var(--color-text-muted)">Booked {{ formatDate(b.created_at) }}</p>
           </div>
-          <span class="badge" :class="`badge-${r.payment_status}`">{{ r.payment_status }}</span>
+          <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+            <span class="badge" :class="`badge-${b.payment_status}`">{{ b.payment_status }}</span>
+            <span class="badge" :class="statusBadgeClass(b.tournament?.status)">{{ formatStatus(b.tournament?.status) }}</span>
+          </div>
         </div>
       </div>
     </section>
@@ -82,9 +90,35 @@ function formatDate(d) {
   return d ? new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
 }
 
+function formatStatus(status) {
+  const map = {
+    'OPEN_REGISTRATION': 'Open',
+    'LOCKED': 'Locked',
+    'LIVE_MATCH': 'Live',
+    'PENDING_AUDIT': 'Pending',
+    'COMPLETED': 'Completed',
+    'DRAFT': 'Draft',
+  };
+  return map[status] || status;
+}
+
+function statusBadgeClass(status) {
+  const map = {
+    'OPEN_REGISTRATION': 'badge-info',
+    'LOCKED': 'badge-warning',
+    'LIVE_MATCH': 'badge-success',
+    'PENDING_AUDIT': 'badge-warning',
+    'COMPLETED': 'badge-default',
+    'DRAFT': 'badge-default',
+  };
+  return map[status] || 'badge-default';
+}
+
 onMounted(async () => {
   try {
-    await playerStore.fetchDashboard();
+    await playerStore.fetchMe();
+    await playerStore.fetchSquads();
+    await playerStore.fetchBookings();
   } catch (e) {
     toast.error(e.friendlyMessage);
   } finally {
@@ -109,7 +143,7 @@ onMounted(async () => {
   display: block;
   font-size: 1.6rem;
   font-weight: 800;
-  color: var(--color-primary);
+  color: var(--color-accent);
   text-align: center;
 }
 .stat-label {
@@ -141,5 +175,7 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 </style>

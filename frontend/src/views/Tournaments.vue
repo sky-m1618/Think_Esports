@@ -2,6 +2,7 @@
   <div class="container section">
     <div class="flex-between page-header">
       <h2 class="mb-0">Tournaments</h2>
+      <router-link to="/tournaments?status=OPEN_REGISTRATION" class="btn btn-sm btn-outline">Open for Registration</router-link>
     </div>
 
     <div class="filters card">
@@ -9,17 +10,11 @@
         <label>Status</label>
         <select v-model="statusFilter">
           <option value="">All</option>
-          <option value="upcoming">Upcoming</option>
-          <option value="ongoing">Ongoing</option>
-          <option value="completed">Completed</option>
-        </select>
-      </div>
-      <div class="field mb-0">
-        <label>Entry Fee</label>
-        <select v-model="feeFilter">
-          <option value="">All</option>
-          <option value="free">Free</option>
-          <option value="paid">Paid</option>
+          <option value="OPEN_REGISTRATION">Open Registration</option>
+          <option value="LOCKED">Locked</option>
+          <option value="LIVE_MATCH">Live Match</option>
+          <option value="PENDING_AUDIT">Pending Audit</option>
+          <option value="COMPLETED">Completed</option>
         </select>
       </div>
       <div class="field mb-0" style="flex: 1">
@@ -51,16 +46,18 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import client from "../api/client";
 import TournamentCard from "../components/TournamentCard.vue";
 import EmptyState from "../components/EmptyState.vue";
 import { useToastStore } from "../store/toast";
 
+const route = useRoute();
+const router = useRouter();
 const toast = useToastStore();
 const tournaments = ref([]);
 const loading = ref(true);
 const statusFilter = ref("");
-const feeFilter = ref("");
 const search = ref("");
 const page = ref(1);
 const pageSize = 9;
@@ -68,9 +65,7 @@ const pageSize = 9;
 const filtered = computed(() => {
   return tournaments.value.filter((t) => {
     if (statusFilter.value && t.status !== statusFilter.value) return false;
-    if (feeFilter.value === "free" && t.entry_fee > 0) return false;
-    if (feeFilter.value === "paid" && t.entry_fee <= 0) return false;
-    if (search.value && !t.tournament_name.toLowerCase().includes(search.value.toLowerCase())) return false;
+    if (search.value && !t.title.toLowerCase().includes(search.value.toLowerCase())) return false;
     return true;
   });
 });
@@ -78,12 +73,20 @@ const filtered = computed(() => {
 const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)));
 const paginated = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize));
 
-watch([statusFilter, feeFilter, search], () => (page.value = 1));
+watch([statusFilter, search], () => (page.value = 1));
 
 onMounted(async () => {
   try {
-    const { data } = await client.get("/tournaments/");
+    const params = {};
+    if (route.query.status) params.status = route.query.status;
+    if (route.query.search) params.search = route.query.search;
+
+    const { data } = await client.get("/tournaments", { params });
     tournaments.value = data;
+
+    // Sync URL params with filters
+    statusFilter.value = route.query.status || "";
+    search.value = route.query.search || "";
   } catch (e) {
     toast.error(e.friendlyMessage);
   } finally {

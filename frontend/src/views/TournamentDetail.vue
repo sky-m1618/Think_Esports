@@ -9,63 +9,114 @@
       <div class="card detail-hero">
         <div class="flex-between">
           <StatusBadge :status="tournament.status" />
-          <router-link :to="`/leaderboard/${tournament.id}`" class="btn btn-sm btn-secondary">View Leaderboard</router-link>
+          <router-link :to="`/standings/${tournament.id}`" class="btn btn-sm btn-secondary">View Standings</router-link>
         </div>
-        <h2>{{ tournament.tournament_name }}</h2>
+        <h2>{{ tournament.title }}</h2>
         <p>{{ tournament.description }}</p>
 
         <div class="stat-grid">
           <div>
-            <span class="label">Prize Pool</span>
-            <span class="value">₹{{ Number(tournament.prize_pool).toLocaleString("en-IN") }}</span>
+            <span class="label">Map</span>
+            <span class="value">{{ tournament.map_name }}</span>
           </div>
           <div>
-            <span class="label">Entry Fee</span>
-            <span class="value">{{ tournament.entry_fee > 0 ? `₹${tournament.entry_fee}` : "Free" }}</span>
+            <span class="label">Max Squads</span>
+            <span class="value">{{ tournament.max_slots }}</span>
           </div>
           <div>
-            <span class="label">Slots</span>
-            <span class="value">{{ tournament.registered_teams }}/{{ tournament.max_teams }}</span>
+            <span class="label">Booked</span>
+            <span class="value">{{ tournament.booked_slots }}</span>
           </div>
           <div>
             <span class="label">Starts</span>
-            <span class="value">{{ formatDate(tournament.start_date) }}</span>
+            <span class="value">{{ formatDate(tournament.start_time) }}</span>
           </div>
         </div>
 
-        <div class="register-box" v-if="tournament.status !== 'completed'">
+        <!-- Lobby / Room Credentials Section -->
+        <div class="lobby-section" v-if="lobbyData">
+          <h4>Lobby Info</h4>
+          <div class="lobby-grid">
+            <div class="lobby-item">
+              <span class="label">Status</span>
+              <span class="value">{{ lobbyStatus }}</span>
+            </div>
+            <div class="lobby-item" v-if="lobbyData.room_id">
+              <span class="label">Room ID</span>
+              <span class="value room-id">{{ lobbyData.room_id }}</span>
+            </div>
+            <div class="lobby-item" v-if="lobbyData.room_password">
+              <span class="label">Password</span>
+              <span class="value room-id">{{ lobbyData.room_password }}</span>
+            </div>
+            <div class="lobby-item" v-if="lobbyData.slot_number">
+              <span class="label">Your Slot</span>
+              <span class="value">#{{ lobbyData.slot_number }}</span>
+            </div>
+            <div class="lobby-item" v-if="lobbyData.room_reveals_at">
+              <span class="label">Room Opens</span>
+              <span class="value">{{ formatDateTime(lobbyData.room_reveals_at) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Registration / Booking Section -->
+        <div class="register-box" v-if="tournament.status === 'OPEN_REGISTRATION' && !hasBooking">
           <template v-if="!playerStore.isLoggedIn">
-            <router-link to="/enter" class="btn btn-accent">Sign in to Register</router-link>
+            <router-link to="/enter" class="btn btn-accent">Sign in to Book Slot</router-link>
           </template>
-          <template v-else-if="!playerStore.teams.length">
-            <p class="mb-0">You need a team to register.</p>
-            <router-link to="/teams/create" class="btn btn-accent">Create Team</router-link>
+          <template v-else-if="!playerStore.squads.length">
+            <p class="mb-0">You need a squad to book a slot.</p>
+            <router-link to="/squads/create" class="btn btn-accent">Create Squad</router-link>
           </template>
           <template v-else>
-            <select v-model="selectedTeam" class="team-select">
-              <option value="" disabled>Select a team you lead</option>
-              <option v-for="t in leaderTeams" :key="t.id" :value="t.id">{{ t.team_name }}</option>
+            <p class="mb-0">Select your squad to book a slot:</p>
+            <select v-model="selectedSquadId" class="team-select">
+              <option value="" disabled>Select a squad you lead</option>
+              <option v-for="s in playerStore.squads" :key="s.id" :value="s.id">{{ s.name }} ({{ s.tag }})</option>
             </select>
-            <button class="btn btn-accent" :disabled="!selectedTeam || registering" @click="register">
-              <span v-if="registering" class="spinner"></span>
-              <span v-else>Register Team</span>
+            <button class="btn btn-accent" :disabled="!selectedSquadId || booking" @click="bookSlot">
+              <span v-if="booking" class="spinner"></span>
+              <span v-else>Book Slot</span>
             </button>
           </template>
+        </div>
+
+        <!-- Cancel Booking -->
+        <div class="register-box" v-if="hasBooking && tournament.status === 'OPEN_REGISTRATION'">
+          <p class="mb-0">You have a confirmed booking (Slot #{{ myBooking?.slot_number }}).</p>
+          <button class="btn btn-outline" @click="cancelBooking">Cancel Booking</button>
+        </div>
+
+        <!-- Live Match Info -->
+        <div class="register-box" v-if="tournament.status === 'LIVE_MATCH' && lobbyData?.room_id">
+          <div class="live-match-banner">
+            <span class="live-dot"></span>
+            <strong>MATCH LIVE</strong> - Room credentials are visible above
+          </div>
+        </div>
+
+        <!-- Pending Audit -->
+        <div class="register-box" v-if="tournament.status === 'PENDING_AUDIT' && hasBooking && isSquadLeader">
+          <p class="mb-0">Submit your match results:</p>
+          <router-link :to="`/submit-result/${tournament.id}`" class="btn btn-accent">Submit Results</router-link>
         </div>
       </div>
 
       <section class="section">
-        <h3>Registered Teams ({{ tournament.registrations.length }})</h3>
-        <EmptyState v-if="!tournament.registrations.length" emoji="👥" title="No teams registered yet" />
+        <h3>Registered Squads ({{ tournament.booked_slots }})</h3>
+        <EmptyState v-if="!tournament.bookings?.length" emoji="👥" title="No squads registered yet" />
         <div v-else class="grid grid-3">
-          <div v-for="r in tournament.registrations" :key="r.id" class="card reg-card">
-            <router-link :to="`/teams/${r.team_id}`"><strong>{{ r.team?.team_name }}</strong></router-link>
-            <span class="badge" :class="`badge-${r.payment_status}`">{{ r.payment_status }}</span>
+          <div v-for="b in tournament.bookings" :key="b.id" class="card reg-card">
+            <router-link :to="`/squads/${b.squad_id}`"><strong>{{ b.squad?.name }}</strong></router-link>
+            <span class="tag-pill">{{ b.squad?.tag }}</span>
+            <span class="badge badge-{{ b.payment_status }}">{{ b.payment_status }}</span>
+            <div class="slot-num">Slot #{{ b.slot_number }}</div>
           </div>
         </div>
       </section>
 
-      <section class="section" v-if="tournament.matches.length">
+      <section class="section" v-if="tournament.matches?.length">
         <h3>Matches</h3>
         <div class="match-list">
           <div v-for="m in tournament.matches" :key="m.id" class="card match-row">
@@ -89,7 +140,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { useRoute } from "vue-router";
 import client from "../api/client";
 import { usePlayerStore } from "../store/player";
@@ -103,14 +154,42 @@ const toast = useToastStore();
 
 const tournament = ref(null);
 const loading = ref(true);
-const selectedTeam = ref("");
-const registering = ref(false);
+const lobbyData = ref(null);
+const selectedSquadId = ref("");
+const booking = ref(false);
+const cancelling = ref(false);
 
-const leaderTeams = computed(() =>
-  playerStore.teams.filter((t) => t.leader_phone === playerStore.player?.phone_number)
-);
+const hasBooking = computed(() => {
+  if (!playerStore.isLoggedIn || !tournament.value?.bookings) return false;
+  const squadIds = playerStore.squads.map(s => s.id);
+  return tournament.value.bookings.some(b => squadIds.includes(b.squad_id));
+});
+
+const myBooking = computed(() => {
+  if (!tournament.value?.bookings) return null;
+  const squadIds = playerStore.squads.map(s => s.id);
+  return tournament.value.bookings.find(b => squadIds.includes(b.squad_id));
+});
+
+const isSquadLeader = computed(() => {
+  if (!playerStore.player) return false;
+  return playerStore.squads.some(s => s.leader_id === playerStore.player.id);
+});
+
+const lobbyStatus = computed(() => {
+  if (!lobbyData.value) return "Loading...";
+  if (lobbyData.value.room_id) return "Room credentials available";
+  if (lobbyData.value.room_reveals_at) return "Room opens 15 min before match";
+  return "Not yet available";
+});
 
 function formatDate(d) {
+  return d
+    ? new Date(d).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+    : "TBA";
+}
+
+function formatDateTime(d) {
   return d
     ? new Date(d).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
     : "TBA";
@@ -121,6 +200,11 @@ async function load() {
   try {
     const { data } = await client.get(`/tournaments/${route.params.id}`);
     tournament.value = data;
+
+    // Load lobby data if logged in
+    if (playerStore.isLoggedIn) {
+      await loadLobby();
+    }
   } catch (e) {
     toast.error(e.friendlyMessage);
   } finally {
@@ -128,20 +212,39 @@ async function load() {
   }
 }
 
-async function register() {
-  registering.value = true;
+async function loadLobby() {
   try {
-    await client.post(
-      `/tournaments/${route.params.id}/register`,
-      { team_id: selectedTeam.value },
-      { role: "player" }
-    );
-    toast.success("Team registered! Payment status: pending");
+    const { data } = await client.get(`/tournaments/${route.params.id}/lobby`);
+    lobbyData.value = data;
+  } catch (e) {
+    // Silent fail for lobby
+  }
+}
+
+async function bookSlot() {
+  booking.value = true;
+  try {
+    await client.post(`/slots/book`, { tournament_id: route.params.id, squad_id: selectedSquadId.value });
+    toast.success("Slot booked successfully!");
     await load();
   } catch (e) {
     toast.error(e.friendlyMessage);
   } finally {
-    registering.value = false;
+    booking.value = false;
+  }
+}
+
+async function cancelBooking() {
+  if (!myBooking.value) return;
+  cancelling.value = true;
+  try {
+    await client.delete(`/slots/${myBooking.value.id}`);
+    toast.success("Booking cancelled");
+    await load();
+  } catch (e) {
+    toast.error(e.friendlyMessage);
+  } finally {
+    cancelling.value = false;
   }
 }
 
@@ -149,11 +252,17 @@ onMounted(async () => {
   await load();
   if (playerStore.isLoggedIn) {
     try {
-      await playerStore.fetchDashboard();
+      await playerStore.fetchSquads();
+      await playerStore.fetchBookings();
     } catch {
-      /* not fatal for viewing the tournament */
+      /* not fatal */
     }
   }
+});
+
+// Reload lobby when tournament status changes
+watch(() => tournament.value?.status, () => {
+  if (playerStore.isLoggedIn) loadLobby();
 });
 </script>
 
@@ -200,8 +309,15 @@ onMounted(async () => {
 }
 .reg-card {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  gap: 8px;
+}
+.reg-card .tag-pill {
+  align-self: flex-start;
+}
+.slot-num {
+  font-size: 0.8rem;
+  color: var(--color-text-body);
 }
 .match-list {
   display: flex;
@@ -212,5 +328,60 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+.lobby-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+.lobby-section h4 {
+  margin-bottom: 12px;
+  font-size: 1rem;
+}
+.lobby-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.lobby-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lobby-item .label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: var(--color-text-body);
+}
+.lobby-item .value {
+  font-weight: 600;
+}
+.room-id {
+  font-family: monospace;
+  background: rgba(0,0,0,0.3);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+}
+.live-match-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.2), transparent);
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-success);
+  color: var(--color-success);
+}
+.live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-success);
+  animation: pulse 1.4s ease infinite;
+  flex-shrink: 0;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 </style>

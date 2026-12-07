@@ -131,22 +131,38 @@ class TeamMember(db.Model):
 
 
 # ---------------------------------------------------------------------------
-# Tournaments
+# Tournaments / Scrims
+# Scrim lifecycle states per architecture.md:
+# DRAFT -> OPEN_REGISTRATION -> LOCKED -> LIVE_MATCH -> PENDING_AUDIT -> COMPLETED
 # ---------------------------------------------------------------------------
+# Legacy statuses (upcoming, ongoing, completed) are also supported for backward compatibility
+TOURNAMENT_STATUSES = {
+    # Scrim lifecycle
+    'DRAFT', 'OPEN_REGISTRATION', 'LOCKED', 'LIVE_MATCH', 'PENDING_AUDIT', 'COMPLETED',
+    # Legacy
+    'upcoming', 'ongoing', 'completed'
+}
+
 class Tournament(db.Model):
     __tablename__ = "tournaments"
 
     id = db.Column(db.String(36), primary_key=True, default=gen_uuid)
     tournament_name = db.Column(db.String(120), nullable=False)
     description = db.Column(db.Text, nullable=True)
+    map_name = db.Column(db.String(20), nullable=True, default="Erangel")
     entry_fee = db.Column(db.Numeric(10, 2), default=0)
     prize_pool = db.Column(db.Numeric(10, 2), default=0)
     max_teams = db.Column(db.Integer, nullable=False)
     registered_teams = db.Column(db.Integer, default=0)
-    status = db.Column(db.String(20), default="upcoming")  # upcoming|ongoing|completed
+    status = db.Column(db.String(25), default="upcoming")
+    # Room credentials for BGMI custom rooms
+    room_id = db.Column(db.String(50), nullable=True)
+    room_password = db.Column(db.String(50), nullable=True)
     rules = db.Column(db.Text, nullable=True)
     start_date = db.Column(db.DateTime(timezone=True), nullable=False)
     end_date = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Points table configuration (JSON string)
+    points_table = db.Column(db.Text, nullable=True)
     created_by = db.Column(db.String(36), db.ForeignKey("admins.id"), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=now)
 
@@ -157,11 +173,12 @@ class Tournament(db.Model):
         "Registration", backref="tournament", cascade="all, delete-orphan"
     )
 
-    def to_dict(self):
-        return {
+    def to_dict(self, include_room=False):
+        data = {
             "id": self.id,
             "tournament_name": self.tournament_name,
             "description": self.description,
+            "map_name": self.map_name,
             "entry_fee": float(self.entry_fee or 0),
             "prize_pool": float(self.prize_pool or 0),
             "max_teams": self.max_teams,
@@ -173,9 +190,15 @@ class Tournament(db.Model):
             "end_date": self.end_date.isoformat() if self.end_date else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
+        # Room credentials only included when explicitly requested
+        if include_room:
+            data["room_id"] = self.room_id
+            data["room_password"] = self.room_password
+        return data
 
 
 class Registration(db.Model):
+    """Slot booking / registration for tournaments."""
     __tablename__ = "registrations"
 
     id = db.Column(db.String(36), primary_key=True, default=gen_uuid)
@@ -183,6 +206,7 @@ class Registration(db.Model):
         db.String(36), db.ForeignKey("tournaments.id"), nullable=False
     )
     team_id = db.Column(db.String(36), db.ForeignKey("teams.id"), nullable=False)
+    slot_number = db.Column(db.Integer, nullable=True)  # Assigned slot position
     registered_at = db.Column(db.DateTime(timezone=True), default=now)
     payment_status = db.Column(db.String(20), default="pending")  # pending|confirmed
 
@@ -199,6 +223,7 @@ class Registration(db.Model):
             "id": self.id,
             "tournament_id": self.tournament_id,
             "team_id": self.team_id,
+            "slot_number": self.slot_number,
             "team": self.team.to_dict(include_members=False) if self.team else None,
             "registered_at": self.registered_at.isoformat()
             if self.registered_at
@@ -244,6 +269,7 @@ class Match(db.Model):
 
 
 class MatchResult(db.Model):
+    """Match results with screenshot proof and approval workflow."""
     __tablename__ = "match_results"
 
     id = db.Column(db.String(36), primary_key=True, default=gen_uuid)
@@ -251,10 +277,20 @@ class MatchResult(db.Model):
     team_id = db.Column(db.String(36), db.ForeignKey("teams.id"), nullable=False)
     placement = db.Column(db.Integer, nullable=False)
     kills = db.Column(db.Integer, default=0)
+    finishes = db.Column(db.Integer, default=0)  # Alias for kills
     damage = db.Column(db.Numeric(10, 2), default=0)
     points = db.Column(db.Integer, default=0)
+    # Screenshot URL for result verification (external URL only - no binary storage)
+    screenshot_url = db.Column(db.String(500), nullable=True)
+    # Approval status for captain-submitted results
+    is_approved = db.Column(db.Boolean, default=False)
+    submitted_by = db.Column(db.String(36), db.ForeignKey("players.id"), nullable=True)
+    approved_by = db.Column(db.String(36), db.ForeignKey("admins.id"), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=now)
+    updated_at = db.Column(db.DateTime(timezone=True), default=now, onupdate=now)
 
     team = db.relationship("Team")
+    submitter = db.relationship("Player", foreign_keys=[submitted_by])
 
     __table_args__ = (
         db.UniqueConstraint("match_id", "team_id", name="uq_match_team_result"),
@@ -283,6 +319,10 @@ class MatchResult(db.Model):
             "team_name": self.team.team_name if self.team else None,
             "placement": self.placement,
             "kills": self.kills,
+            "finishes": self.finishes or self.kills,
             "damage": float(self.damage or 0),
             "points": self.points,
+            "screenshot_url": self.screenshot_url,
+            "is_approved": self.is_approved,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
         }

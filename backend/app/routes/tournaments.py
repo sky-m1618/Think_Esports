@@ -1,14 +1,14 @@
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 from flask import Blueprint, request, jsonify
 
 from app.extensions import db
-from app.models import Tournament, Registration, Team, TeamMember
+from app.models import Tournament, Registration, Team, TeamMember, Player
 from app.security import admin_required, player_required, current_player_phone, current_admin_id
 
 tournaments_bp = Blueprint("tournaments", __name__)
 
-VALID_STATUSES = {"upcoming", "ongoing", "completed"}
+VALID_STATUSES = {"upcoming", "ongoing", "completed", "DRAFT", "OPEN_REGISTRATION", "LOCKED", "LIVE_MATCH", "PENDING_AUDIT"}
 
 
 def parse_dt(value):
@@ -166,3 +166,130 @@ def reject_registration(registration_id):
     db.session.delete(reg)
     db.session.commit()
     return jsonify({"message": "Registration removed"})
+
+
+# ---------------------------------------------------------------------------
+# Room Credentials / Lobby
+# Per architecture.md:
+# - Room ID & Password visible only to:
+#   1. Admin/organizer
+#   2. Confirmed squad members starting at start_time - 15 minutes
+# ---------------------------------------------------------------------------
+ROOM_REVEAL_BUFFER_MINUTES = 15
+
+
+@tournaments_bp.get("/<tournament_id>/lobby")
+def get_lobby(tournament_id):
+    """
+    Get room credentials for a tournament.
+
+    Room ID and Password are only revealed:
+    - To admins/organizers
+    - To confirmed squad members within 15 minutes of start_time
+    """
+    from flask_jwt_extended import verify_jwt_in_request, get_jwt
+
+    tournament = Tournament.query.get_or_404(tournament_id)
+
+    # Default response (no room credentials)
+    response = {
+        "tournament_id": tournament_id,
+        "status": tournament.status,
+        "room_id": None,
+        "room_password": None,
+        "slot_number": None,
+    }
+
+    from flask_jwt_extended import get_jwt_identity
+    # Check if user is authenticated
+    try:
+        verify_jwt_in_request()
+        claims = get_jwt()
+        role = claims.get("role")
+        identity = get_jwt_identity()
+    except Exception:
+        # Not authenticated
+        return jsonify(response)
+
+    # Admin: always show room credentials
+    if role == "admin":
+        return jsonify({
+            **response,
+            "room_id": tournament.room_id,
+            "room_password": tournament.room_password,
+        })
+
+    # Player: check registration and timing
+    if role == "player":
+        phone = identity
+
+        # Find player's teams
+        member_rows = TeamMember.query.filter_by(player_phone=phone).all()
+        team_ids = [m.team_id for m in member_rows]
+
+        if not team_ids:
+            return jsonify(response)
+
+        # Find confirmed registration
+        registration = Registration.query.filter(
+            Registration.tournament_id == tournament_id,
+            Registration.team_id.in_(team_ids),
+            Registration.payment_status == "confirmed"
+        ).first()
+
+        if not registration:
+            return jsonify(response)
+
+        # Check timing: room credentials available 15 minutes before start
+        now_utc = datetime.now(timezone.utc)
+        start_time = tournament.start_date
+
+        if start_time.tzinfo is None:
+            start_time = start_time.replace(tzinfo=timezone.utc)
+
+        reveal_time = start_time - timedelta(minutes=ROOM_REVEAL_BUFFER_MINUTES)
+
+        if now_utc >= reveal_time:
+            return jsonify({
+                **response,
+                "room_id": tournament.room_id,
+                "room_password": tournament.room_password,
+                "slot_number": registration.slot_number,
+            })
+
+        # Not yet time to reveal
+        return jsonify({
+            **response,
+            "slot_number": registration.slot_number,
+            "room_reveals_at": reveal_time.isoformat(),
+        })
+
+    return jsonify(response)
+
+
+@tournaments_bp.patch("/<tournament_id>/room")
+@admin_required
+def update_room(tournament_id):
+    """
+    Admin: Update room credentials and optionally status.
+
+    Body:
+    - room_id: BGMI custom room ID
+    - room_password: Room password
+    - status: Optional status update
+    """
+    tournament = Tournament.query.get_or_404(tournament_id)
+    data = request.get_json(force=True) or {}
+
+    if "room_id" in data:
+        tournament.room_id = data["room_id"]
+
+    if "room_password" in data:
+        tournament.room_password = data["room_password"]
+
+    if "status" in data and data["status"] in VALID_STATUSES:
+        tournament.status = data["status"]
+
+    db.session.commit()
+
+    return jsonify(tournament.to_dict(include_room=True))

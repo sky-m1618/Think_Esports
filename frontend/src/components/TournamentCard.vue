@@ -2,24 +2,24 @@
   <router-link :to="`/tournaments/${t.id}`" class="t-card card card-hover">
     <div class="flex-between">
       <StatusBadge :status="t.status" />
-      <span class="entry-fee">{{ t.entry_fee > 0 ? `₹${t.entry_fee} entry` : "Free entry" }}</span>
+      <span class="entry-fee">Free Entry</span>
     </div>
-    <h3 class="t-name">{{ t.tournament_name }}</h3>
+    <h3 class="t-name">{{ t.title }}</h3>
     <p class="t-desc">{{ t.description }}</p>
     <div class="t-stats">
       <div>
-        <span class="label">Prize Pool</span>
-        <span class="value">₹{{ formatNumber(t.prize_pool) }}</span>
+        <span class="label">Map</span>
+        <span class="value">{{ t.map_name }}</span>
       </div>
       <div>
         <span class="label">Slots</span>
-        <span class="value">{{ t.registered_teams }}/{{ t.max_teams }}</span>
+        <span class="value">{{ t.booked_slots }}/{{ t.max_slots }}</span>
       </div>
     </div>
     <div class="t-progress">
       <div class="t-progress-fill" :style="{ width: pct + '%' }"></div>
     </div>
-    <div class="t-date">Starts {{ formatDate(t.start_date) }}</div>
+    <div class="t-date">Starts {{ formatDate(t.start_time) }}</div>
   </router-link>
 </template>
 
@@ -30,12 +30,9 @@ import StatusBadge from "./StatusBadge.vue";
 const props = defineProps({ t: { type: Object, required: true } });
 
 const pct = computed(() =>
-  props.t.max_teams ? Math.min(100, Math.round((props.t.registered_teams / props.t.max_teams) * 100)) : 0
+  props.t.max_slots ? Math.min(100, Math.round((props.t.booked_slots / props.t.max_slots) * 100)) : 0
 );
 
-function formatNumber(n) {
-  return Number(n || 0).toLocaleString("en-IN");
-}
 function formatDate(d) {
   if (!d) return "TBA";
   return new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -51,7 +48,7 @@ function formatDate(d) {
 .entry-fee {
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--color-accent-dark);
+  color: var(--color-accent);
 }
 .t-name {
   margin-top: 14px;
@@ -88,13 +85,13 @@ function formatDate(d) {
 }
 .t-progress {
   height: 6px;
-  background: #eef2ff;
+  background: rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-full);
   overflow: hidden;
 }
 .t-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--color-primary), var(--color-secondary));
+  background: linear-gradient(90deg, var(--color-accent), var(--color-accent-dark));
   border-radius: var(--radius-full);
   transition: width var(--transition);
 }

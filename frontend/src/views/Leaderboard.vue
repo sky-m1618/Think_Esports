@@ -1,18 +1,22 @@
 <template>
   <div class="container section">
-    <h2>Leaderboard</h2>
+    <div class="flex-between">
+      <h2>{{ tournamentTitle }}</h2>
+      <StatusBadge v-if="tournamentStatus" :status="tournamentStatus" />
+    </div>
 
     <div v-if="loading" class="card skeleton" style="height: 320px"></div>
-    <EmptyState v-else-if="!rows.length" emoji="📊" title="No results yet" message="Results will appear once matches are played." />
+    <EmptyState v-else-if="!rows.length" emoji="📊" title="No results yet" message="Results will appear once matches are played and approved." />
     <div v-else class="card table-wrap">
       <table>
         <thead>
           <tr>
             <th>Rank</th>
-            <th>Team</th>
+            <th>Squad</th>
             <th>Matches</th>
-            <th>Kills</th>
-            <th>Damage</th>
+            <th>WWCD</th>
+            <th>Placement Pts</th>
+            <th>Finish Pts</th>
             <th>Total Points</th>
           </tr>
         </thead>
@@ -23,14 +27,15 @@
               <span v-else>{{ r.rank }}</span>
             </td>
             <td>
-              <router-link :to="`/teams/${r.team_id}`">
-                <strong>{{ r.team_name }}</strong> <span class="tag-pill">{{ r.team_tag }}</span>
+              <router-link :to="`/squads/${r.team_id}`">
+                <strong>{{ r.squad_name }}</strong> <span class="tag-pill">{{ r.squad_tag }}</span>
               </router-link>
             </td>
             <td>{{ r.matches_played }}</td>
-            <td>{{ r.total_kills }}</td>
-            <td>{{ r.total_damage.toFixed(0) }}</td>
-            <td><strong>{{ r.total_points }}</strong></td>
+            <td>{{ r.wwcd }}</td>
+            <td>{{ r.placement_pts }}</td>
+            <td>{{ r.finish_pts }}</td>
+            <td><strong>{{ r.total_pts }}</strong></td>
           </tr>
         </tbody>
       </table>
@@ -50,11 +55,14 @@ import { useRoute } from "vue-router";
 import client from "../api/client";
 import { useToastStore } from "../store/toast";
 import EmptyState from "../components/EmptyState.vue";
+import StatusBadge from "../components/StatusBadge.vue";
 
 const route = useRoute();
 const toast = useToastStore();
 const rows = ref([]);
 const loading = ref(true);
+const tournamentTitle = ref("");
+const tournamentStatus = ref("");
 const page = ref(1);
 const pageSize = 15;
 
@@ -70,8 +78,10 @@ function rankClass(rank) {
 
 onMounted(async () => {
   try {
-    const { data } = await client.get(`/leaderboard/${route.params.tournamentId}`);
-    rows.value = data;
+    const { data } = await client.get(`/standings/${route.params.tournamentId}`);
+    tournamentTitle.value = data.tournament_title || "Leaderboard";
+    tournamentStatus.value = "COMPLETED"; // Standings only shown for completed tournaments
+    rows.value = data.standings || [];
   } catch (e) {
     toast.error(e.friendlyMessage);
   } finally {
@@ -88,7 +98,7 @@ onMounted(async () => {
 table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 640px;
+  min-width: 720px;
 }
 th,
 td {
